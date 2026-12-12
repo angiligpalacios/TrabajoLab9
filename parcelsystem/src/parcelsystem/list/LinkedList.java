@@ -16,7 +16,7 @@ public class LinkedList <T> {
         head = null;
         size= 0;
     }
-    private void add(T data){
+    public void add(T data){
         Node<T> node = new Node<T>(data);
         if (head== null) {
             head= node;         
