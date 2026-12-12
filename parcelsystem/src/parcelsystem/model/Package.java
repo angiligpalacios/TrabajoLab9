@@ -15,6 +15,7 @@ public class Package {
     private PackageState state;
     private String route;
     private int attempts;
+    private long since;
     public Package(String code, String client, String address, String city, double weight, Priority priority) {
         this.code = code;
         this.client = client;
@@ -62,6 +63,12 @@ public class Package {
     public void addAttempt() {
         attempts++;
     }
+    public void markNow() {
+        since = System.currentTimeMillis();
+    }
+    public boolean stayed() {
+        return System.currentTimeMillis() - since >= 2500;
+    }
     public String getInfo() {
         return "Código: " + code
                 + "\nCliente: " + client
@@ -73,9 +80,11 @@ public class Package {
                 + "\nRuta: " + route
                 + "\nIntentos: " + attempts;
     }
+
     public String toString() {
         return code;
     }
+
     public boolean equals(Object other) {
         if (other instanceof Package) {
             Package parcel = (Package) other;

@@ -104,6 +104,7 @@ public class Center {
             if (!running) {
                 return false;
             }
+            parcel.markNow();
             reception.add(parcel);
             generated++;
             addLog(parcel.getCode() + " recibido");
@@ -116,10 +117,10 @@ public class Center {
 
     public synchronized boolean storeNext() {
         try {
-            while (running && (paused || reception.isEmpty() || storage.size() >= STORAGE_MAX)) {
-                wait();
+            while (running && (paused || reception.isEmpty() || !firstStayed(reception) || storage.size() >= STORAGE_MAX)) {
+                wait(300);
             }
-            if (!running || reception.isEmpty()) {
+            if (!running || reception.isEmpty() || !firstStayed(reception)) {
                 return false;
             }
             Package parcel = reception.removeFirst();
@@ -129,6 +130,7 @@ public class Center {
                 return false;
             }
             parcel.setState(PackageState.STORED);
+            parcel.markNow();
             storage.add(parcel);
             addLog(parcel.getCode() + " almacenado");
             notifyAll();
@@ -140,14 +142,18 @@ public class Center {
 
     public synchronized Package startClassify(String worker) {
         try {
-            while (running && (paused || storage.isEmpty())) {
-                wait();
+            while (running && (paused || !hasStayed(storage))) {
+                wait(300);
             }
-            if (!running || storage.isEmpty()) {
+            if (!running || !hasStayed(storage)) {
                 return null;
             }
-            Package parcel = takeBest(storage);
+            Package parcel = takeStayed(storage);
+            if (parcel == null) {
+                return null;
+            }
             if (!canChange(parcel.getState(), PackageState.CLASSIFYING)) {
+                parcel.markNow();
                 storage.add(parcel);
                 addLog("Transicion no valida: " + parcel.getCode());
                 return null;
@@ -175,6 +181,7 @@ public class Center {
             }
             parcel.setRoute(routeFor(parcel.getCity()));
             parcel.setState(PackageState.CLASSIFIED);
+            parcel.markNow();
             classification.add(parcel);
             addLog(parcel.getCode() + " clasificado: " + parcel.getRoute());
             notifyAll();
@@ -186,14 +193,18 @@ public class Center {
 
     public synchronized Package startPack(String worker) {
         try {
-            while (running && (paused || classification.isEmpty())) {
-                wait();
+            while (running && (paused || !hasStayed(classification))) {
+                wait(300);
             }
-            if (!running || classification.isEmpty()) {
+            if (!running || !hasStayed(classification)) {
                 return null;
             }
-            Package parcel = takeBest(classification);
+            Package parcel = takeStayed(classification);
+            if (parcel == null) {
+                return null;
+            }
             if (!canChange(parcel.getState(), PackageState.PACKING)) {
+                parcel.markNow();
                 classification.add(parcel);
                 addLog("Transicion no valida: " + parcel.getCode());
                 return null;
@@ -220,6 +231,7 @@ public class Center {
                 return false;
             }
             parcel.setState(PackageState.PACKED);
+            parcel.markNow();
             packing.add(parcel);
             addLog(parcel.getCode() + " empaquetado");
             notifyAll();
@@ -231,19 +243,24 @@ public class Center {
 
     public synchronized boolean sendNext() {
         try {
-            while (running && (paused || packing.isEmpty() || dispatch.size() >= DISPATCH_MAX)) {
-                wait();
+            while (running && (paused || !hasStayed(packing) || dispatch.size() >= DISPATCH_MAX)) {
+                wait(300);
             }
-            if (!running || packing.isEmpty()) {
+            if (!running || !hasStayed(packing)) {
                 return false;
             }
-            Package parcel = takeBest(packing);
+            Package parcel = takeStayed(packing);
+            if (parcel == null) {
+                return false;
+            }
             if (!canChange(parcel.getState(), PackageState.IN_DISPATCH)) {
+                parcel.markNow();
                 packing.add(parcel);
                 addLog("Transicion no valida: " + parcel.getCode());
                 return false;
             }
             parcel.setState(PackageState.IN_DISPATCH);
+            parcel.markNow();
             dispatch.add(parcel);
             addLog(parcel.getCode() + " en expedicion");
             notifyAll();
@@ -259,22 +276,29 @@ public class Center {
                 driver.setState(DriverState.ON_ROUTE);
                 return null;
             }
-            while (running && (paused || !hasRoute(driver.getRoute()))) {
-                wait();
+            int tries = 0;
+            while (running && (paused || !routeStayed(driver.getRoute()))) {
+                if (driver.getLoad() > 0 && tries >= 8) {
+                    return null;
+                }
+                wait(300);
+                tries++;
             }
-            if (!running || driver.isFull() || !hasRoute(driver.getRoute())) {
+            if (!running || driver.isFull() || !routeStayed(driver.getRoute())) {
                 return null;
             }
-            Package parcel = takeBestRoute(dispatch, driver.getRoute());
+            Package parcel = takeStayedRoute(driver.getRoute());
             if (parcel == null) {
                 return null;
             }
             if (!canChange(parcel.getState(), PackageState.ON_ROUTE)) {
+                parcel.markNow();
                 dispatch.add(parcel);
                 addLog("Transición no válida: " + parcel.getCode());
                 return null;
             }
             parcel.setState(PackageState.ON_ROUTE);
+            parcel.markNow();
             delivery.add(parcel);
             driver.addPackage(parcel);
             if (driver.isFull()) {
@@ -302,7 +326,7 @@ public class Center {
         }
         delivery.remove(parcel);
         parcel.setState(PackageState.DELIVERED);
-        delivered.add(parcel);
+        delivered.addFirst(parcel);
         driver.addDelivered();
         addLog(parcel.getCode() + " entregado");
         if (driver.getLoad() == 0) {
@@ -321,7 +345,7 @@ public class Center {
         parcel.addAttempt();
         if (parcel.getAttempts() >= 3) {
             parcel.setState(PackageState.RETURNED);
-            returned.add(parcel);
+            returned.addFirst(parcel);
             addLog(parcel.getCode() + " devuelto");
         } else {
             parcel.setState(PackageState.NEW_ATTEMPT);
@@ -353,16 +377,16 @@ public class Center {
     }
 
     public String routeFor(String city) {
-        if (city.equals("Barcelona Centro") || city.equals("Eixample")) {
+        if (city.equals("San Pedro Sula") || city.equals("La Lima")) {
             return "Ruta 1";
         }
-        if (city.equals("Gracia")) {
+        if (city.equals("El Progreso")) {
             return "Ruta 2";
         }
-        if (city.equals("Sant Marti")) {
+        if (city.equals("Siguatepeque")) {
             return "Ruta 3";
         }
-        if (city.equals("Badalona")) {
+        if (city.equals("Santa Barbara")) {
             return "Ruta 4";
         }
         return "Ruta 1";
@@ -523,6 +547,72 @@ public class Center {
             i++;
         }
         return false;
+    }
+
+    private boolean firstStayed(LinkedList<Package> list) {
+        if (list.isEmpty()) {
+            return false;
+        }
+        return list.get(0).stayed();
+    }
+
+    private boolean hasStayed(LinkedList<Package> list) {
+        int i = 0;
+        while (i < list.size()) {
+            if (list.get(i).stayed()) {
+                return true;
+            }
+            i++;
+        }
+        return false;
+    }
+
+    private Package takeStayed(LinkedList<Package> list) {
+        Package best = null;
+        int i = 0;
+        while (i < list.size()) {
+            Package current = list.get(i);
+            if (current.stayed()) {
+                if (best == null || current.getPriority().getLevel() < best.getPriority().getLevel()) {
+                    best = current;
+                }
+            }
+            i++;
+        }
+        if (best != null) {
+            list.remove(best);
+        }
+        return best;
+    }
+
+    private boolean routeStayed(String route) {
+        int i = 0;
+        while (i < dispatch.size()) {
+            Package current = dispatch.get(i);
+            if (current.getRoute().equals(route) && current.stayed()) {
+                return true;
+            }
+            i++;
+        }
+        return false;
+    }
+
+    private Package takeStayedRoute(String route) {
+        Package best = null;
+        int i = 0;
+        while (i < dispatch.size()) {
+            Package current = dispatch.get(i);
+            if (current.getRoute().equals(route) && current.stayed()) {
+                if (best == null || current.getPriority().getLevel() < best.getPriority().getLevel()) {
+                    best = current;
+                }
+            }
+            i++;
+        }
+        if (best != null) {
+            dispatch.remove(best);
+        }
+        return best;
     }
 
     private boolean canChange(PackageState from, PackageState to) {

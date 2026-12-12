@@ -3,7 +3,7 @@
  * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Main.java to edit this template
  */
 package parcelsystem;
-
+import parcelsystem.ui.MainWindow;
 /**
  *
  * @author ANGILI PALACIOS
@@ -14,7 +14,7 @@ public class Parcelsystem {
      * @param args the command line arguments
      */
     public static void main(String[] args) {
-        // TODO code application logic here
+      MainWindow.open();  // TODO code application logic here
     }
     
 }

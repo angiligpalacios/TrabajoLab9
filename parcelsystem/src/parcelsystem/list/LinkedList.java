@@ -29,6 +29,12 @@ public class LinkedList <T> {
         }
         size++;
     }
+    public void addFirst(T data) {
+        Node<T> node = new Node<T>(data);
+        node.setNext(head);
+        head = node;
+        size++;
+    }
     public boolean remove (T data){
         if(head==null){
             return false;
@@ -103,4 +109,4 @@ public class LinkedList <T> {
     public boolean isEmpty(){
         return head == null;
     }
-            }
+}

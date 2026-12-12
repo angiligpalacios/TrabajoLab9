@@ -47,7 +47,7 @@ public class DriverThread extends Thread{
                 } catch (InterruptedException ex) {
                     return;
                 }
-                if (random.nextInt(5) == 0) {
+                if (random.nextInt(3) == 0) {
                     center.absent(driver);
                 } else {
                     center.deliver(driver);
